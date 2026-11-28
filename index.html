@@ -1,6 +1,126 @@
 <!DOCTYPE html>
-<html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>pyar</title>
+<meta name="theme-color" content="#0b1220">
+<link rel="icon" href="favicon.ico" sizes="any">
+<link rel="icon" type="image/png" sizes="32x32" href="icons/favicon-32.png">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="pyar">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<style>
+  :root { --bg: #0b1220; --fg: #f2f4f8; --accent: #1db954; }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; background: var(--bg); color: var(--fg); }
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    padding: calc(env(safe-area-inset-top) + 16px) 16px calc(env(safe-area-inset-bottom) + 16px);
+    display: flex; flex-direction: column; gap: 12px; min-height: 100vh;
+  }
+  .controls { display: flex; gap: 10px; }
+  button {
+    flex: 1; border: 0; border-radius: 999px; padding: 14px 18px;
+    font: 600 17px/1 inherit; font-family: inherit; cursor: pointer;
+    display: inline-flex; align-items: center; justify-content: center; gap: 8px;
+    -webkit-tap-highlight-color: transparent;
+  }
+  #shuffle { background: var(--accent); color: #000; }
+  #playlist { flex: 0 0 auto; background: #1f2937; color: var(--fg); }
+  button:active { transform: scale(.97); }
+  #status { margin: 0; font-size: 14px; opacity: .7; min-height: 1.2em; }
+  #player { flex: 1; min-height: 500px; border-radius: 12px; overflow: hidden; }
+  #player iframe { border-radius: 12px; }
+</style>
+</head>
 <body>
-<iframe data-testid="embed-iframe" style="border-radius:12px" src="https://open.spotify.com/embed/playlist/3KqU9vnh5cu8c9P3kmoG31?utm_source=generator&si=6458a010dc724701" width="100%" height="1000" frameBorder="0" allowfullscreen="" allow="autoplay; clipboard-write; encrypted-media; fullscreen; picture-in-picture" loading="lazy"></iframe>
+<div class="controls">
+  <button id="shuffle" type="button">
+    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M16 3h5v5"/><path d="M4 20 21 3"/><path d="M21 16v5h-5"/><path d="m15 15 6 6"/><path d="M4 4l5 5"/></svg>
+    Shuffle
+  </button>
+  <button id="playlist" type="button">Playlist</button>
+</div>
+<p id="status"></p>
+<div id="player"><div id="embed"></div></div>
+
+<script>
+  const PLAYLIST_URI = "spotify:playlist:3KqU9vnh5cu8c9P3kmoG31";
+  const PLAYLIST_URL = "https://open.spotify.com/playlist/3KqU9vnh5cu8c9P3kmoG31";
+  const statusEl = document.getElementById("status");
+
+  let controller = null;
+  let tracks = [];
+  let queue = [];
+  let shuffling = false;
+  let lastPos = 0;
+  let loadedAt = 0;
+
+  fetch("tracks.json", { cache: "no-store" })
+    .then(r => r.ok ? r.json() : [])
+    .then(list => { tracks = Array.isArray(list) ? list : []; })
+    .catch(() => {});
+
+  function nextShuffled() {
+    if (queue.length === 0) {
+      queue = tracks.slice();
+      for (let i = queue.length - 1; i > 0; i--) {
+        const j = Math.floor(Math.random() * (i + 1));
+        [queue[i], queue[j]] = [queue[j], queue[i]];
+      }
+    }
+    return queue.pop();
+  }
+
+  function playRandom() {
+    const id = nextShuffled();
+    shuffling = true;
+    lastPos = 0;
+    loadedAt = Date.now();
+    controller.loadUri("spotify:track:" + id);
+    controller.play();
+    statusEl.textContent = "Shuffle on: " + (tracks.length - queue.length) + " of " + tracks.length;
+  }
+
+  document.getElementById("shuffle").addEventListener("click", () => {
+    if (!controller) return;
+    if (tracks.length === 0) {
+      // No song list yet, so hand over to the Spotify app, where shuffle is built in.
+      window.location.href = PLAYLIST_URL;
+      return;
+    }
+    playRandom();
+  });
+
+  document.getElementById("playlist").addEventListener("click", () => {
+    if (!controller) return;
+    shuffling = false;
+    statusEl.textContent = "";
+    controller.loadUri(PLAYLIST_URI);
+  });
+
+  window.onSpotifyIframeApiReady = (IFrameAPI) => {
+    IFrameAPI.createController(
+      document.getElementById("embed"),
+      { uri: PLAYLIST_URI, width: "100%", height: "100%" },
+      (c) => {
+        controller = c;
+        // When a shuffled song finishes, move on to another random one.
+        c.addListener("playback_update", (e) => {
+          const { position, duration, isPaused } = e.data;
+          if (!shuffling || !duration || Date.now() - loadedAt < 2500) return;
+          const ended = position >= duration - 800 || (isPaused && position === 0 && lastPos > duration - 3000);
+          lastPos = position;
+          if (ended) { shuffling = false; playRandom(); }
+        });
+      }
+    );
+  };
+</script>
+<script src="https://open.spotify.com/embed/iframe-api/v1" async></script>
 </body>
 </html>
